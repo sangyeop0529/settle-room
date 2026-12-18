@@ -35,6 +35,14 @@ label.f{display:block;font-size:13px;color:var(--sub);margin:12px 0 4px}
 .tr:first-child{border-top:0}
 .tr.done{opacity:.5;text-decoration:line-through}
 .empty{color:var(--sub);text-align:center;padding:18px 0}
+.sum{background:var(--pri);color:#fff;border-radius:16px;padding:16px;margin-bottom:12px}
+.sumRow{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.sumLbl{font-size:12px;opacity:.8}
+.sumVal{font-size:17px;font-weight:700}
+.sumMy{margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.3)}
+.sumBig{font-size:24px;font-weight:800;margin:2px 0 6px}
+.sumTr{font-size:14px;padding:2px 0}.sumTr.d{opacity:.6;text-decoration:line-through}
+.sum .btn{background:#fff;color:var(--pri)}
 .banner{background:var(--priSoft);color:var(--pri);border-radius:12px;padding:10px 12px;font-size:13px;margin-bottom:12px}
 #sheetBg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:10}
 #sheetBg.on{display:flex}
@@ -134,6 +142,12 @@ function demoRooms(){
   },{안주:set(ids.slice(0,12)),술:set(ids.slice(0,8)),음료:set(ids.slice(8,12))});
   return [r1,r2];
 }
+function mySummary(r,res,mine){
+  if(!mine||!(r.members||{})[mine])return null;
+  const paid=r.paid||{},isDone=t=>paid[t.from+'_'+t.to]===t.amount;
+  const lines=res.transfers.filter(t=>t.from===mine||t.to===mine).map(t=>({dir:t.from===mine?'send':'recv',other:t.from===mine?t.to:t.from,amount:t.amount,done:isDone(t)}));
+  return {bal:res.bal[mine]||0,lines,done:res.transfers.filter(isDone).length,total:res.transfers.length};
+}
 /*END*/
 
 const CFG=window.SETTLE_CONFIG||{};
@@ -210,7 +224,15 @@ function home(){
 function room(){
   const m=toModel(R),res=calc(m),mine=me();
   let h='<div class="row sp" style="margin-bottom:8px"><button class="link" data-act="home">← 목록</button><span class="row"><button class="btn sm" data-act="share">링크 공유</button><button class="btn danger sm" data-act="delRoom">방 삭제</button></span></div>';
-  h+='<h1 style="margin-bottom:4px">'+esc(m.name)+'</h1><div class="sub" style="margin-bottom:14px">'+esc(m.date)+' · 나: <b>'+(mine&&R.members&&R.members[mine]?esc(nm(mine)):'미선택')+'</b> <button class="link" data-act="who">변경</button></div>'+banner();
+  h+='<h1 style="margin-bottom:4px">'+esc(m.name)+'</h1><div class="sub" style="margin-bottom:14px">'+esc(m.date)+' · 나: <b>'+(mine&&R.members&&R.members[mine]?esc(nm(mine)):'미선택')+'</b> <button class="link" data-act="who">변경</button></div>';
+  const ms=mySummary(R,res,mine),cnt=m.members.length||1;
+  h+='<div class="sum"><div class="sumRow"><div><div class="sumLbl">총 지출</div><div class="sumVal">'+won(res.total)+'</div></div><div><div class="sumLbl">1인 평균</div><div class="sumVal">'+won(res.total/cnt)+'</div></div><div><div class="sumLbl">송금 완료</div><div class="sumVal">'+(ms?ms.done:res.transfers.filter(t=>(R.paid||{})[t.from+'_'+t.to]===t.amount).length)+'/'+res.transfers.length+'</div></div></div>';
+  if(ms){
+    h+='<div class="sumMy"><div class="sumLbl">'+esc(nm(mine))+'님의 정산</div><div class="sumBig">'+(ms.bal<0?'보낼 돈 '+won(-ms.bal):ms.bal>0?'받을 돈 '+won(ms.bal):'정산할 금액 없음')+'</div>'
+      +ms.lines.slice(0,4).map(l=>'<div class="sumTr'+(l.done?' d':'')+'">'+(l.dir==='send'?'→ '+esc(nm(l.other))+'에게 보내기':'← '+esc(nm(l.other))+'에게 받기')+' <b>'+won(l.amount)+'</b>'+(l.done?' ✅':'')+'</div>').join('')+(ms.lines.length>4?'<div class="sumTr">외 '+(ms.lines.length-4)+'건 · 아래 정산 결과에서 확인</div>':'')+'</div>';
+  }else h+='<div class="sumMy"><button class="btn sm" data-act="who">내 이름 선택하기</button></div>';
+  h+='</div>';
+  h+=banner();
   h+='<div class="card"><h2>참가자 ('+m.members.length+'명)</h2><div class="chips">';
   m.members.forEach(id=>{h+='<span class="chip'+(id===mine?' me':'')+'">'+esc(nm(id))+'</span>';});
   h+='</div><div class="row" style="margin-top:10px"><input type="text" id="newName" placeholder="이름 추가" maxlength="12"><button class="btn" data-act="addName" style="white-space:nowrap">추가</button></div></div>';
