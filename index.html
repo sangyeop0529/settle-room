@@ -206,7 +206,8 @@ const put=(path,val)=>backend.put(code,path,val);
 
 function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',1800);}
 function openSheet(h){$('#sheet').innerHTML=h;$('#sheetBg').classList.add('on');}
-function closeSheet(){$('#sheetBg').classList.remove('on');}
+let forceSheet=false;
+function closeSheet(){forceSheet=false;$('#sheetBg').classList.remove('on');}
 const banner=()=>LIVE?'':'<div class="banner">체험 모드예요. 이 기기에서만 저장됩니다. config.js에 Firebase를 설정하면 링크로 같이 쓸 수 있어요.</div>';
 
 function render(){
@@ -215,7 +216,7 @@ function render(){
   if(!loaded){a.innerHTML='<div class="empty">불러오는 중…</div>';return;}
   if(!R){a.innerHTML='<div class="card empty">방을 찾을 수 없어요.<br><button class="link" data-act="home">처음으로</button> · <button class="link" data-act="forget">목록에서 제거</button></div>';return;}
   a.innerHTML=room();
-  if(!me()&&!$('#sheetBg').classList.contains('on'))whoSheet();
+  if(!me()&&!$('#sheetBg').classList.contains('on'))whoSheet(true);
 }
 function home(){
   let h='<h1>정산방</h1>'+banner();
@@ -263,12 +264,12 @@ function room(){
   h+='</div></div><button class="btn pri full" data-act="copy">카톡용 텍스트 복사</button>';
   return h;
 }
-function whoSheet(){
+function whoSheet(force){
   const m=toModel(R);
   let h='<h1 style="font-size:18px;margin-top:0">나는 누구예요?</h1><div class="sub">이름을 고르거나, 없으면 새로 입력하세요.</div><div class="chips">';
   m.members.forEach(id=>{h+='<button class="chip" data-act="iam" data-v="'+id+'">'+esc(nm(id))+'</button>';});
-  h+='</div><div class="row" style="margin-top:14px"><input type="text" id="myName" placeholder="내 이름" maxlength="12"><button class="btn pri" data-act="iamNew" style="white-space:nowrap">입장</button></div>';
-  openSheet(h);
+  h+='</div><div class="row" style="margin-top:14px"><input type="text" id="myName" placeholder="내 이름" maxlength="12"><button class="btn pri" data-act="iamNew" style="white-space:nowrap">입장</button></div>'+(force?'<div class="sub" style="margin-top:10px">입장하려면 이름을 선택해 주세요.</div>':'<button class="btn full" data-act="close" style="margin-top:14px">닫기</button>');
+  openSheet(h);forceSheet=!!force;
 }
 let votesOpen=false;
 function voteCard(m){
@@ -331,7 +332,7 @@ document.addEventListener('input',e=>{if(draft&&(e.target.classList.contains('lA
 
 const linkUrl=()=>location.origin+location.pathname+'?r='+code;
 document.addEventListener('click',async e=>{
-  if(e.target.id==='sheetBg'){closeSheet();return;}
+  if(e.target.id==='sheetBg'){if(!forceSheet)closeSheet();return;}
   const el=e.target.closest('[data-act]');if(!el)return;
   const act=el.dataset.act,v=el.dataset.v;
   switch(act){
@@ -367,10 +368,12 @@ document.addEventListener('click',async e=>{
       }
       lset('settle-rooms',[...made,...lget('settle-rooms',[])]);
       location.href='?r='+made[0].code;break;}
-    case 'who':whoSheet();break;
+    case 'who':whoSheet(false);break;
     case 'iam':lset('settle-me-'+code,v);closeSheet();render();break;
     case 'iamNew':{
       const n=$('#myName').value.trim();if(!n)return;
+      const ex=Object.entries(R.members||{}).find(([k,v])=>v===n);
+      if(ex){lset('settle-me-'+code,ex[0]);closeSheet();render();toast('이미 있는 이름이라 그 이름으로 입장했어요');break;}
       const id=uid();await put('members/'+id,n);lset('settle-me-'+code,id);closeSheet();break;}
     case 'addName':{
       const n=$('#newName').value.trim();if(!n)return;
