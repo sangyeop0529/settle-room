@@ -118,6 +118,23 @@ function setIn(obj,path,val){
   if(val===null)delete o[k];else o[k]=val;
   return obj;
 }
+// 테스트용 예시 데이터: 15명 뒷풀이
+function demoData(){
+  const names=['김민수','이서연','박지훈','최유진','정하늘','강도윤','조은채','윤서준','임하린','한지우','오세훈','서다은','권태양','신나래','배준호'];
+  const ids=names.map((_,i)=>'m'+String(i+1).padStart(2,'0'));
+  const members=Object.fromEntries(ids.map((id,i)=>[id,names[i]]));
+  const set=a=>Object.fromEntries(a.map(x=>[x,true]));
+  const L=(o,name,amount,att)=>({name,amount,att:set(att),o});
+  const all=ids,drink10=ids.slice(0,10),soft5=ids.slice(10);
+  const items={
+    i1:{title:'1차 고깃집',payer:ids[0],ts:1,receipt:423000,lines:{l0:L(0,'안주',312000,all),l1:L(1,'술',96000,drink10),l2:L(2,'음료',15000,soft5)}},
+    i2:{title:'2차 호프집',payer:ids[1],ts:2,receipt:224500,lines:{l0:L(0,'안주',84500,ids.slice(0,12)),l1:L(1,'술',128000,ids.slice(0,8)),l2:L(2,'음료',12000,ids.slice(8,12))}},
+    i3:{title:'3차 편의점',payer:ids[2],ts:3,receipt:31500,lines:{l0:L(0,'음료',31500,[ids[0],ids[1],ids[2],ids[8],ids[9],ids[10],ids[11]])}},
+    i4:{title:'귀가 택시',payer:ids[4],ts:4,lines:{l0:L(0,'',18000,[ids[4],ids[12],ids[13],ids[14]])}}
+  };
+  const votes={안주:set(all),술:set(drink10),음료:set(soft5)};
+  return {name:'[예시] 12월 뒷풀이 (15명)',date:'2026-12-18',members,items,votes};
+}
 /*END*/
 
 const CFG=window.SETTLE_CONFIG||{};
@@ -177,7 +194,7 @@ function render(){
   const a=$('#app');
   if(!code){a.innerHTML=home();return;}
   if(!loaded){a.innerHTML='<div class="empty">불러오는 중…</div>';return;}
-  if(!R){a.innerHTML='<div class="card empty">방을 찾을 수 없어요.<br><button class="link" data-act="home">처음으로</button></div>';return;}
+  if(!R){a.innerHTML='<div class="card empty">방을 찾을 수 없어요.<br><button class="link" data-act="home">처음으로</button> · <button class="link" data-act="forget">목록에서 제거</button></div>';return;}
   a.innerHTML=room();
   if(!me()&&!$('#sheetBg').classList.contains('on'))whoSheet();
 }
@@ -188,15 +205,20 @@ function home(){
   h+='<h2 style="margin:18px 0 8px">내 정산방</h2>';
   if(!rooms.length)h+='<div class="card empty">아직 없어요.<br>링크를 받았다면 그 링크로 바로 들어오세요.</div>';
   rooms.forEach(x=>{h+='<div class="card item" data-act="go" data-v="'+esc(x.code)+'"><div class="row sp"><b>'+esc(x.name)+'</b><span class="sub">'+esc(x.date||'')+'</span></div></div>';});
+  h+='<div style="margin-top:20px;text-align:center"><button class="link sub" data-act="demo">예시 데이터(15명 뒷풀이)로 체험해 보기</button></div>';
   return h;
 }
 function room(){
   const m=toModel(R),res=calc(m),mine=me();
-  let h='<div class="row sp" style="margin-bottom:8px"><button class="link" data-act="home">← 목록</button><button class="btn sm" data-act="share">링크 공유</button></div>';
+  let h='<div class="row sp" style="margin-bottom:8px"><button class="link" data-act="home">← 목록</button><span class="row"><button class="btn sm" data-act="share">링크 공유</button><button class="btn danger sm" data-act="delRoom">방 삭제</button></span></div>';
   h+='<h1 style="margin-bottom:4px">'+esc(m.name)+'</h1><div class="sub" style="margin-bottom:14px">'+esc(m.date)+' · 나: <b>'+(mine&&R.members&&R.members[mine]?esc(nm(mine)):'미선택')+'</b> <button class="link" data-act="who">변경</button></div>'+banner();
   h+='<div class="card"><h2>참가자 ('+m.members.length+'명)</h2><div class="chips">';
   m.members.forEach(id=>{h+='<span class="chip'+(id===mine?' me':'')+'">'+esc(nm(id))+'</span>';});
   h+='</div><div class="row" style="margin-top:10px"><input type="text" id="newName" placeholder="이름 추가" maxlength="12"><button class="btn" data-act="addName" style="white-space:nowrap">추가</button></div></div>';
+  h+='<div class="card"><h2>참여 투표</h2><div class="sub" style="margin-top:4px">먹거나 마실 품목에서 내 이름을 눌러 표시하세요. 결제 입력 때 자동으로 반영돼요.</div>';
+  CATS.forEach(c=>{const v=(R.votes||{})[c]||{},cnt=m.members.filter(id=>v[id]).length;
+    h+='<div style="margin-top:10px"><b>'+c+'</b> <span class="sub">'+cnt+'/'+m.members.length+'명</span><div class="chips" style="margin-top:6px">'+m.members.map(id=>'<button class="chip'+(v[id]?' me':'')+'" data-act="vote" data-c="'+c+'" data-v="'+id+'">'+esc(nm(id))+'</button>').join('')+'</div></div>';});
+  h+='</div>';
   h+='<div class="card"><div class="row sp"><h2>지출 항목</h2><button class="btn sm" data-act="itemForm">+ 항목 추가</button></div>';
   if(!m.items.length)h+='<div class="empty">항목을 추가하면 정산이 시작돼요.</div>';
   m.items.forEach(it=>{
@@ -225,7 +247,9 @@ function whoSheet(){
   openSheet(h);
 }
 let draft=null;
-const newLine=(name,m)=>({name,amount:'',att:[...m.members]});
+const CATS=['안주','술','음료'];
+const voters=c=>Object.keys((R.votes||{})[c]||{}).filter(id=>(R.members||{})[id]);
+const newLine=(name,m)=>{const v=CATS.includes(name)?voters(name):[];return {name,amount:'',att:v.length?v:[...m.members]};};
 function itemSheet(id){
   const m=toModel(R);
   if(!m.members.length){toast('참가자를 먼저 추가하세요');return;}
@@ -255,7 +279,7 @@ function drawItem(){
   h+='<div class="row sp" style="margin-top:14px"><h2>품목</h2><div id="sumBox" class="sub"></div></div>';
   d.lines.forEach((l,i)=>{
     h+='<div class="card" style="padding:10px;margin:8px 0"><div class="row"><input type="text" class="lName" data-i="'+i+'" placeholder="품목 (예: 안주)" maxlength="20" value="'+esc(l.name)+'"><input type="number" class="lAmt" data-i="'+i+'" inputmode="numeric" min="0" placeholder="금액" value="'+l.amount+'">'+(d.lines.length>1?'<button class="btn danger sm" data-act="delLine" data-i="'+i+'">✕</button>':'')+'</div>';
-    h+='<div class="row sp" style="margin-top:8px"><span class="sub">나눠 낼 사람</span><button class="link" data-act="lineAll" data-i="'+i+'">전체 선택/해제</button></div><div class="att">'+m.members.map(x=>'<label><input type="checkbox" class="lAtt" data-i="'+i+'" value="'+x+'"'+(l.att.includes(x)?' checked':'')+'>'+esc(nm(x))+'</label>').join('')+'</div></div>';
+    h+='<div class="row sp" style="margin-top:8px"><span class="sub">나눠 낼 사람</span><span>'+(CATS.includes(l.name.trim())&&voters(l.name.trim()).length?'<button class="link" data-act="lineVote" data-i="'+i+'">투표대로</button> · ':'')+'<button class="link" data-act="lineAll" data-i="'+i+'">전체 선택/해제</button></span></div><div class="att">'+m.members.map(x=>'<label><input type="checkbox" class="lAtt" data-i="'+i+'" value="'+x+'"'+(l.att.includes(x)?' checked':'')+'>'+esc(nm(x))+'</label>').join('')+'</div></div>';
   });
   h+='<div class="chips" style="margin-top:6px"><button class="chip" data-act="addLine" data-name="안주">+ 안주</button><button class="chip" data-act="addLine" data-name="음료">+ 음료</button><button class="chip" data-act="addLine" data-name="술">+ 술</button><button class="chip" data-act="addLine" data-name="">+ 기타</button></div>';
   h+='<div class="row" style="margin-top:16px">'+(d.id?'<button class="btn danger" data-act="delItem" data-v="'+d.id+'">삭제</button>':'')+'<button class="btn" data-act="close" style="flex:1">취소</button><button class="btn pri" data-act="saveItem" style="flex:2">저장</button></div>';
@@ -283,6 +307,21 @@ document.addEventListener('click',async e=>{
       lset('settle-me-'+c,id);
       lset('settle-rooms',[{code:c,name,date},...lget('settle-rooms',[])]);
       location.href='?r='+c;break;}
+    case 'delRoom':
+      openSheet('<h1 style="font-size:18px;margin-top:0">정산방을 삭제할까요?</h1><div class="sub">삭제하면 이 방의 모든 기록이 <b>모든 참가자에게서</b> 사라지고 되돌릴 수 없어요. 정산이 끝났다면 결과 텍스트를 먼저 복사해 두세요.</div><div class="row" style="margin-top:16px;flex-wrap:wrap"><button class="btn" data-act="close" style="flex:1">취소</button><button class="btn" data-act="forget" style="flex:1">내 목록에서만 제거</button><button class="btn pri" data-act="delRoomOk" style="flex:1;background:var(--red)">방 삭제</button></div>');break;
+    case 'delRoomOk':
+      await put('',null);
+    case 'forget':
+      lset('settle-rooms',lget('settle-rooms',[]).filter(x=>x.code!==code));
+      try{localStorage.removeItem('settle-me-'+code);}catch(err){}
+      location.href=location.pathname;break;
+    case 'demo':{
+      const c=Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join('');
+      const d=demoData();
+      await backend.put(c,'',d);
+      lset('settle-me-'+c,Object.keys(d.members)[0]);
+      lset('settle-rooms',[{code:c,name:d.name,date:d.date},...lget('settle-rooms',[])]);
+      location.href='?r='+c;break;}
     case 'who':whoSheet();break;
     case 'iam':lset('settle-me-'+code,v);closeSheet();render();break;
     case 'iamNew':{
@@ -296,9 +335,15 @@ document.addEventListener('click',async e=>{
     case 'addLine':{
       syncDraft();
       const first=draft.lines[0],name=el.dataset.name||'';
-      if(draft.lines.length===1&&!first.name&&!first.amount&&name)first.name=name;
+      if(draft.lines.length===1&&!first.name&&!first.amount&&name){first.name=name;first.att=newLine(name,toModel(R)).att;}
       else draft.lines.push(newLine(name,toModel(R)));
       drawItem();break;}
+    case 'vote':{
+      const c=el.dataset.c,on=((R.votes||{})[c]||{})[v];
+      await put('votes/'+c+'/'+v,on?null:true);break;}
+    case 'lineVote':{
+      syncDraft();const l=draft.lines[+el.dataset.i],vs=voters(l.name.trim());
+      if(vs.length)l.att=vs;drawItem();break;}
     case 'delLine':syncDraft();draft.lines.splice(+el.dataset.i,1);drawItem();break;
     case 'lineAll':{const bs=[...document.querySelectorAll('.lAtt[data-i="'+el.dataset.i+'"]')];const all=bs.every(b=>b.checked);bs.forEach(b=>b.checked=!all);break;}
     case 'saveItem':{
