@@ -118,22 +118,21 @@ function setIn(obj,path,val){
   if(val===null)delete o[k];else o[k]=val;
   return obj;
 }
-// 테스트용 예시 데이터: 15명 뒷풀이
-function demoData(){
+// 테스트용 예시 데이터: 15명 뒷풀이 (1차, 2차는 각각 별도 방)
+function demoRooms(){
   const names=['김민수','이서연','박지훈','최유진','정하늘','강도윤','조은채','윤서준','임하린','한지우','오세훈','서다은','권태양','신나래','배준호'];
   const ids=names.map((_,i)=>'m'+String(i+1).padStart(2,'0'));
-  const members=Object.fromEntries(ids.map((id,i)=>[id,names[i]]));
   const set=a=>Object.fromEntries(a.map(x=>[x,true]));
   const L=(o,name,amount,att)=>({name,amount,att:set(att),o});
-  const all=ids,drink10=ids.slice(0,10),soft5=ids.slice(10);
-  const items={
-    i1:{title:'1차 고깃집',payer:ids[0],ts:1,receipt:423000,lines:{l0:L(0,'안주',312000,all),l1:L(1,'술',96000,drink10),l2:L(2,'음료',15000,soft5)}},
-    i2:{title:'2차 호프집',payer:ids[1],ts:2,receipt:224500,lines:{l0:L(0,'안주',84500,ids.slice(0,12)),l1:L(1,'술',128000,ids.slice(0,8)),l2:L(2,'음료',12000,ids.slice(8,12))}},
-    i3:{title:'3차 편의점',payer:ids[2],ts:3,receipt:31500,lines:{l0:L(0,'음료',31500,[ids[0],ids[1],ids[2],ids[8],ids[9],ids[10],ids[11]])}},
-    i4:{title:'귀가 택시',payer:ids[4],ts:4,lines:{l0:L(0,'',18000,[ids[4],ids[12],ids[13],ids[14]])}}
-  };
-  const votes={안주:set(all),술:set(drink10),음료:set(soft5)};
-  return {name:'[예시] 12월 뒷풀이 (15명)',date:'2026-12-18',members,items,votes};
+  const mk=(name,n,items,votes)=>({name,date:'2026-12-18',members:Object.fromEntries(ids.slice(0,n).map((id,i)=>[id,names[i]])),items,votes});
+  const r1=mk('[예시] 1차 고깃집 (15명)',15,{
+    i1:{title:'고깃집',payer:ids[0],ts:1,receipt:423000,lines:{l0:L(0,'안주',312000,ids),l1:L(1,'술',96000,ids.slice(0,10)),l2:L(2,'음료',15000,ids.slice(10))}},
+    i2:{title:'추가 주문',payer:ids[1],ts:2,lines:{l0:L(0,'술',24000,ids.slice(0,10))}}
+  },{안주:set(ids),술:set(ids.slice(0,10)),음료:set(ids.slice(10))});
+  const r2=mk('[예시] 2차 호프집 (12명)',12,{
+    i1:{title:'호프집',payer:ids[2],ts:1,receipt:224500,lines:{l0:L(0,'안주',84500,ids.slice(0,12)),l1:L(1,'술',128000,ids.slice(0,8)),l2:L(2,'음료',12000,ids.slice(8,12))}}
+  },{안주:set(ids.slice(0,12)),술:set(ids.slice(0,8)),음료:set(ids.slice(8,12))});
+  return [r1,r2];
 }
 /*END*/
 
@@ -205,7 +204,7 @@ function home(){
   h+='<h2 style="margin:18px 0 8px">내 정산방</h2>';
   if(!rooms.length)h+='<div class="card empty">아직 없어요.<br>링크를 받았다면 그 링크로 바로 들어오세요.</div>';
   rooms.forEach(x=>{h+='<div class="card item" data-act="go" data-v="'+esc(x.code)+'"><div class="row sp"><b>'+esc(x.name)+'</b><span class="sub">'+esc(x.date||'')+'</span></div></div>';});
-  h+='<div style="margin-top:20px;text-align:center"><button class="link sub" data-act="demo">예시 데이터(15명 뒷풀이)로 체험해 보기</button></div>';
+  h+='<div style="margin-top:20px;text-align:center"><button class="link sub" data-act="demo">예시 데이터(15명 뒷풀이 1차·2차)로 체험해 보기</button></div>';
   return h;
 }
 function room(){
@@ -316,12 +315,15 @@ document.addEventListener('click',async e=>{
       try{localStorage.removeItem('settle-me-'+code);}catch(err){}
       location.href=location.pathname;break;
     case 'demo':{
-      const c=Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join('');
-      const d=demoData();
-      await backend.put(c,'',d);
-      lset('settle-me-'+c,Object.keys(d.members)[0]);
-      lset('settle-rooms',[{code:c,name:d.name,date:d.date},...lget('settle-rooms',[])]);
-      location.href='?r='+c;break;}
+      const rooms=demoRooms(),made=[];
+      for(const d of rooms){
+        const c=Array.from(crypto.getRandomValues(new Uint8Array(6)),x=>'abcdefghjkmnpqrstuvwxyz23456789'[x%31]).join('');
+        await backend.put(c,'',d);
+        lset('settle-me-'+c,Object.keys(d.members)[0]);
+        made.push({code:c,name:d.name,date:d.date});
+      }
+      lset('settle-rooms',[...made,...lget('settle-rooms',[])]);
+      location.href='?r='+made[0].code;break;}
     case 'who':whoSheet();break;
     case 'iam':lset('settle-me-'+code,v);closeSheet();render();break;
     case 'iamNew':{
