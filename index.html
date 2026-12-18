@@ -49,6 +49,14 @@ label.f{display:block;font-size:13px;color:var(--sub);margin:12px 0 4px}
 .vbtn small{display:block;font-weight:500;font-size:12px;opacity:.85;margin-top:2px}
 .bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:6px}
 .bar i{display:block;height:100%;background:var(--pri)}
+.tbl{overflow-x:auto;margin-top:8px;-webkit-overflow-scrolling:touch}
+.tbl table{border-collapse:collapse;font-size:13px;white-space:nowrap;min-width:100%}
+.tbl th,.tbl td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:right}
+.tbl th{font-weight:600;color:var(--sub);vertical-align:bottom;font-size:12px}
+.tbl .nm{position:sticky;left:0;background:var(--card);text-align:left;font-weight:600}
+.tbl .meRow td{background:var(--priSoft)}
+.tbl tfoot td{font-weight:700;border-top:2px solid var(--line)}
+.tbl .z{color:var(--sub);opacity:.5}
 .banner{background:var(--priSoft);color:var(--pri);border-radius:12px;padding:10px 12px;font-size:13px;margin-bottom:12px}
 #sheetBg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:10}
 #sheetBg.on{display:flex}
@@ -147,6 +155,19 @@ function demoRooms(){
     i1:{title:'호프집',payer:ids[2],ts:1,receipt:224500,lines:{l0:L(0,'안주',84500,ids.slice(0,12)),l1:L(1,'술',128000,ids.slice(0,8)),l2:L(2,'음료',12000,ids.slice(8,12))}}
   },{안주:set(ids.slice(0,12)),술:set(ids.slice(0,8)),음료:set(ids.slice(8,12))});
   return [r1,r2];
+}
+function breakdown(m){
+  const cols=[],cell={};
+  m.members.forEach(id=>{cell[id]=[];});
+  m.items.forEach(it=>it.lines.forEach(l=>{
+    const a=l.att.filter(x=>m.members.includes(x)),ok=a.length&&m.members.includes(it.payer);
+    const base=ok?Math.floor(l.amount/a.length):0;let rem=ok?l.amount-base*a.length:0;
+    const share={};
+    if(ok)a.forEach(x=>{share[x]=base+(rem>0?1:0);if(rem>0)rem--;});
+    cols.push({title:it.title,name:l.name});
+    m.members.forEach(id=>cell[id].push(share[id]||0));
+  }));
+  return {cols,cell};
 }
 function mySummary(r,res,mine){
   if(!mine||!(r.members||{})[mine])return null;
@@ -260,9 +281,9 @@ function room(){
     const k=t.from+'_'+t.to,done=(R.paid||{})[k]===t.amount;
     h+='<div class="tr row sp'+(done?' done':'')+'"><span><b>'+esc(nm(t.from))+'</b> → <b>'+esc(nm(t.to))+'</b><br><span class="amt">'+won(t.amount)+'</span></span><button class="btn sm" data-act="paid" data-v="'+k+'" data-amt="'+t.amount+'">'+(done?'취소':'송금 완료')+'</button></div>';
   });
-  h+='<div style="margin-top:12px"><h2 style="margin-bottom:6px">개인별 내역</h2>';
-  m.members.forEach(id=>{const b=res.bal[id];h+='<div class="row sp sub" style="padding:3px 0"><span>'+esc(nm(id))+' (부담 '+won(res.owed[id])+' / 결제 '+won(res.paid[id])+')</span><b class="'+(b>0?'pos':b<0?'neg':'')+'">'+(b>0?'+':'')+won(b)+'</b></div>';});
-  h+='</div></div><button class="btn pri full" data-act="copy">카톡용 텍스트 복사</button>';
+  h+='</div>';
+  h+=detailCard(m,res,mine);
+  h+='<button class="btn pri full" data-act="copy">카톡용 텍스트 복사</button>';
   return h;
 }
 function whoSheet(force){
@@ -271,6 +292,18 @@ function whoSheet(force){
   m.members.forEach(id=>{h+='<button class="chip" data-act="iam" data-v="'+id+'">'+esc(nm(id))+'</button>';});
   h+='</div><div class="row" style="margin-top:14px"><input type="text" id="myName" placeholder="내 이름" maxlength="12"><button class="btn pri" data-act="iamNew" style="white-space:nowrap">입장</button></div>'+(force?'<div class="sub" style="margin-top:10px">입장하려면 이름을 선택해 주세요.</div>':'<button class="btn full" data-act="close" style="margin-top:14px">닫기</button>');
   openSheet(h);forceSheet=!!force;
+}
+const num=n=>Math.round(n).toLocaleString('ko-KR');
+function detailCard(m,res,mine){
+  if(!m.items.length)return '';
+  const b=breakdown(m);
+  let t='<table><thead><tr><th class="nm">이름</th>'+b.cols.map(c=>'<th>'+esc(c.title)+'<br>'+esc(c.name||'전체')+'</th>').join('')+'<th>부담</th><th>결제</th><th>정산</th></tr></thead><tbody>';
+  m.members.forEach(id=>{
+    const bal=res.bal[id];
+    t+='<tr'+(id===mine?' class="meRow"':'')+'><td class="nm">'+esc(nm(id))+'</td>'+b.cell[id].map(x=>x?'<td>'+num(x)+'</td>':'<td class="z">·</td>').join('')+'<td><b>'+num(res.owed[id])+'</b></td><td>'+num(res.paid[id])+'</td><td class="'+(bal>0?'pos':bal<0?'neg':'')+'"><b>'+(bal>0?'+':'')+num(bal)+'</b></td></tr>';
+  });
+  t+='</tbody><tfoot><tr><td class="nm">합계</td>'+b.cols.map((c,i)=>'<td>'+num(m.members.reduce((s,id)=>s+b.cell[id][i],0))+'</td>').join('')+'<td>'+num(res.total)+'</td><td>'+num(res.total)+'</td><td>0</td></tr></tfoot></table>';
+  return '<div class="card"><h2>개인별 상세 (단위: 원)</h2><div class="sub" style="margin-top:4px">옆으로 밀어서 품목별 부담액을 확인하세요. +는 받을 돈, -는 보낼 돈이에요.</div><div class="tbl">'+t+'</div></div>';
 }
 let votesOpen=false;
 function voteCard(m){
