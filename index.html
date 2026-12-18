@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>정산방</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--tx:#1b1d21;--sub:#6b7280;--line:#e5e7eb;--pri:#3b6cf6;--priSoft:#e8eefe;--red:#e5484d;--grn:#16a34a}
+@media (prefers-color-scheme:dark){:root{--bg:#121316;--card:#1c1e23;--tx:#f1f2f4;--sub:#9aa0aa;--line:#2c2f36;--pri:#6b93ff;--priSoft:#1f2a4a;--red:#ff6b6f;--grn:#4ade80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif}
+#app{max-width:480px;margin:0 auto;padding:16px 16px 96px}
+h1{font-size:22px;margin:8px 0 16px}
+h2{font-size:15px;margin:0;color:var(--sub);font-weight:600}
+.card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px;border:1px solid var(--line)}
+.row{display:flex;align-items:center;gap:8px}
+.sp{justify-content:space-between}
+.sub{color:var(--sub);font-size:13px}
+.btn{border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:600;background:var(--priSoft);color:var(--pri);cursor:pointer}
+.btn.pri{background:var(--pri);color:#fff}
+.btn.full{width:100%}
+.btn.danger{background:transparent;color:var(--red)}
+.btn.sm{padding:6px 10px;font-size:13px}
+.link{background:none;border:0;color:var(--pri);font:inherit;cursor:pointer;padding:4px 0}
+input[type=text],input[type=number],input[type=date],select{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--tx);font:inherit}
+label.f{display:block;font-size:13px;color:var(--sub);margin:12px 0 4px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chip{border:1px solid var(--line);background:var(--bg);color:var(--tx);border-radius:999px;padding:6px 12px;font:inherit;cursor:pointer}
+.chip.me{background:var(--pri);border-color:var(--pri);color:#fff}
+.item{padding:12px 0;border-top:1px solid var(--line);cursor:pointer}
+.item:first-child{border-top:0}
+.amt{font-weight:700}
+.pos{color:var(--grn)}.neg{color:var(--red)}
+.tr{padding:10px 0;border-top:1px solid var(--line)}
+.tr:first-child{border-top:0}
+.tr.done{opacity:.5;text-decoration:line-through}
+.empty{color:var(--sub);text-align:center;padding:18px 0}
+.banner{background:var(--priSoft);color:var(--pri);border-radius:12px;padding:10px 12px;font-size:13px;margin-bottom:12px}
+#sheetBg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:10}
+#sheetBg.on{display:flex}
+#sheet{background:var(--card);width:100%;max-width:480px;border-radius:18px 18px 0 0;padding:18px 16px 24px;max-height:88vh;overflow:auto}
+.att{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px}
+.att label{display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;display:none;z-index:20}
+textarea{width:100%;min-height:200px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--tx);font:inherit}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="sheetBg"><div id="sheet"></div></div>
+<div id="toast"></div>
+<script src="config.js"></script>
+<script type="module">
+/*LOGIC*/
+function calc(m){
+  const paid={},owed={};
+  m.members.forEach(n=>{paid[n]=0;owed[n]=0;});
+  let total=0;
+  m.items.forEach(it=>{
+    const a=it.att.filter(n=>n in owed);
+    if(!a.length||!(it.payer in paid))return;
+    total+=it.amount;paid[it.payer]+=it.amount;
+    const base=Math.floor(it.amount/a.length);let rem=it.amount-base*a.length;
+    a.forEach(n=>{owed[n]+=base+(rem>0?1:0);if(rem>0)rem--;});
+  });
+  const bal={};m.members.forEach(n=>{bal[n]=paid[n]-owed[n];});
+  return {total,paid,owed,bal,transfers:settle(bal)};
+}
+function settle(bal){
+  const d=[],c=[];
+  for(const n in bal){if(bal[n]<0)d.push([n,-bal[n]]);else if(bal[n]>0)c.push([n,bal[n]]);}
+  d.sort((a,b)=>b[1]-a[1]);c.sort((a,b)=>b[1]-a[1]);
+  const t=[];let i=0,j=0;
+  while(i<d.length&&j<c.length){
+    const x=Math.min(d[i][1],c[j][1]);
+    t.push({from:d[i][0],to:c[j][0],amount:x});
+    d[i][1]-=x;c[j][1]-=x;
+    if(d[i][1]===0)i++;
+    if(c[j][1]===0)j++;
+  }
+  return t;
+}
+const won=n=>Math.round(n).toLocaleString('ko-KR')+'원';
+// 방 데이터(r) -> 계산용 모델(m). 멤버/항목은 id 기반
+function toModel(r){
+  const members=Object.keys(r.members||{});
+  const items=Object.entries(r.items||{}).map(([id,v])=>({id,title:v.title||'항목',amount:v.amount||0,payer:v.payer,att:Object.keys(v.att||{}),ts:v.ts||0})).sort((a,b)=>a.ts-b.ts);
+  return {name:r.name||'',date:r.date||'',members,items};
+}
+function shareText(r,link){
+  const m=toModel(r),res=calc(m),nm=id=>(r.members||{})[id]||'?';
+  let s='📋 '+m.name+' 정산 ('+m.date+')\n총 '+won(res.total)+' · '+m.members.length+'명\n\n[항목]\n';
+  m.items.forEach(it=>{s+='- '+it.title+' '+won(it.amount)+' (결제: '+nm(it.payer)+', '+it.att.length+'명)\n';});
+  s+='\n[송금]\n';
+  if(!res.transfers.length)s+='정산할 금액이 없어요\n';
+  res.transfers.forEach(t=>{const done=((r.paid||{})[t.from+'_'+t.to]===t.amount);s+=nm(t.from)+' → '+nm(t.to)+' '+won(t.amount)+(done?' ✅':'')+'\n';});
+  if(link)s+='\n정산방: '+link;
+  return s.trim();
+}
+// 경로 기반 set (로컬 백엔드용)
+function setIn(obj,path,val){
+  const keys=path?path.split('/'):[];
+  if(!keys.length)return val;
+  let o=obj;
+  for(let i=0;i<keys.length-1;i++){if(typeof o[keys[i]]!=='object'||o[keys[i]]===null)o[keys[i]]={};o=o[keys[i]];}
+  const k=keys[keys.length-1];
+  if(val===null)delete o[k];else o[k]=val;
+  return obj;
+}
+/*END*/
+
+const CFG=window.SETTLE_CONFIG||{};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+const lget=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d;}catch(e){return d;}};
+const lset=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}};
+
+/* ---- 백엔드: Firebase(설정 있으면) 또는 이 기기 저장(체험 모드) ---- */
+let backend,LIVE=false;
+if(CFG.firebase&&CFG.firebase.databaseURL){
+  try{
+    const {initializeApp}=await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js');
+    const {getDatabase,ref,onValue,set}=await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js');
+    const db=getDatabase(initializeApp(CFG.firebase));
+    backend={
+      sub:(code,cb)=>onValue(ref(db,'rooms/'+code),s=>cb(s.val()),()=>cb(null)),
+      put:(code,path,val)=>set(ref(db,'rooms/'+code+(path?'/'+path:'')),val)
+    };
+    LIVE=true;
+  }catch(e){console.error(e);}
+}
+if(!backend){
+  const L={};
+  const key=c=>'settle-room-'+c;
+  backend={
+    sub:(code,cb)=>{
+      (L[code]=L[code]||[]).push(cb);
+      cb(lget(key(code),null));
+      const h=e=>{if(e.key===key(code))cb(lget(key(code),null));};
+      addEventListener('storage',h);
+      return ()=>removeEventListener('storage',h);
+    },
+    put:async(code,path,val)=>{
+      const next=setIn(lget(key(code),null)||{},path,val);
+      lset(key(code),next);
+      (L[code]||[]).forEach(f=>f(next));
+    }
+  };
+}
+
+/* ---- 상태 ---- */
+const code=new URLSearchParams(location.search).get('r');
+let R=null,loaded=false,pending=false;
+const me=()=>code?lget('settle-me-'+code,null):null;
+const nm=id=>(R&&R.members&&R.members[id])||'?';
+const put=(path,val)=>backend.put(code,path,val);
+
+function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',1800);}
+function openSheet(h){$('#sheet').innerHTML=h;$('#sheetBg').classList.add('on');}
+function closeSheet(){$('#sheetBg').classList.remove('on');}
+const banner=()=>LIVE?'':'<div class="banner">체험 모드예요. 이 기기에서만 저장됩니다. config.js에 Firebase를 설정하면 링크로 같이 쓸 수 있어요.</div>';
+
+function render(){
+  const a=$('#app');
+  if(!code){a.innerHTML=home();return;}
+  if(!loaded){a.innerHTML='<div class="empty">불러오는 중…</div>';return;}
+  if(!R){a.innerHTML='<div class="card empty">방을 찾을 수 없어요.<br><button class="link" data-act="home">처음으로</button></div>';return;}
+  a.innerHTML=room();
+  if(!me()&&!$('#sheetBg').classList.contains('on'))whoSheet();
+}
+function home(){
+  let h='<h1>정산방</h1>'+banner();
+  h+='<button class="btn pri full" data-act="newRoom">+ 새 정산방 만들기</button>';
+  const rooms=lget('settle-rooms',[]);
+  h+='<h2 style="margin:18px 0 8px">내 정산방</h2>';
+  if(!rooms.length)h+='<div class="card empty">아직 없어요.<br>링크를 받았다면 그 링크로 바로 들어오세요.</div>';
+  rooms.forEach(x=>{h+='<div class="card item" data-act="go" data-v="'+esc(x.code)+'"><div class="row sp"><b>'+esc(x.name)+'</b><span class="sub">'+esc(x.date||'')+'</span></div></div>';});
+  return h;
+}
+function room(){
+  const m=toModel(R),res=calc(m),mine=me();
+  let h='<div class="row sp" style="margin-bottom:8px"><button class="link" data-act="home">← 목록</button><button class="btn sm" data-act="share">링크 공유</button></div>';
+  h+='<h1 style="margin-bottom:4px">'+esc(m.name)+'</h1><div class="sub" style="margin-bottom:14px">'+esc(m.date)+' · 나: <b>'+(mine&&R.members&&R.members[mine]?esc(nm(mine)):'미선택')+'</b> <button class="link" data-act="who">변경</button></div>'+banner();
+  h+='<div class="card"><h2>참가자 ('+m.members.length+'명)</h2><div class="chips">';
+  m.members.forEach(id=>{h+='<span class="chip'+(id===mine?' me':'')+'">'+esc(nm(id))+'</span>';});
+  h+='</div><div class="row" style="margin-top:10px"><input type="text" id="newName" placeholder="이름 추가" maxlength="12"><button class="btn" data-act="addName" style="white-space:nowrap">추가</button></div></div>';
+  h+='<div class="card"><div class="row sp"><h2>지출 항목</h2><button class="btn sm" data-act="itemForm">+ 항목 추가</button></div>';
+  if(!m.items.length)h+='<div class="empty">항목을 추가하면 정산이 시작돼요.</div>';
+  m.items.forEach(it=>{h+='<div class="item" data-act="itemForm" data-v="'+it.id+'"><div class="row sp"><b>'+esc(it.title)+'</b><span class="amt">'+won(it.amount)+'</span></div><div class="sub">결제 '+esc(nm(it.payer))+' · 참석 '+it.att.length+'명 ('+won(it.amount/Math.max(it.att.length,1))+'씩)</div></div>';});
+  h+='</div>';
+  h+='<div class="card"><h2>정산 결과</h2><div style="margin:6px 0 10px"><span class="sub">총 지출</span> <b>'+won(res.total)+'</b></div>';
+  if(!res.transfers.length)h+='<div class="empty">송금할 내역이 없어요.</div>';
+  res.transfers.forEach(t=>{
+    const k=t.from+'_'+t.to,done=(R.paid||{})[k]===t.amount;
+    h+='<div class="tr row sp'+(done?' done':'')+'"><span><b>'+esc(nm(t.from))+'</b> → <b>'+esc(nm(t.to))+'</b><br><span class="amt">'+won(t.amount)+'</span></span><button class="btn sm" data-act="paid" data-v="'+k+'" data-amt="'+t.amount+'">'+(done?'취소':'송금 완료')+'</button></div>';
+  });
+  h+='<div style="margin-top:12px"><h2 style="margin-bottom:6px">개인별 내역</h2>';
+  m.members.forEach(id=>{const b=res.bal[id];h+='<div class="row sp sub" style="padding:3px 0"><span>'+esc(nm(id))+' (부담 '+won(res.owed[id])+' / 결제 '+won(res.paid[id])+')</span><b class="'+(b>0?'pos':b<0?'neg':'')+'">'+(b>0?'+':'')+won(b)+'</b></div>';});
+  h+='</div></div><button class="btn pri full" data-act="copy">카톡용 텍스트 복사</button>';
+  return h;
+}
+function whoSheet(){
+  const m=toModel(R);
+  let h='<h1 style="font-size:18px;margin-top:0">나는 누구예요?</h1><div class="sub">이름을 고르거나, 없으면 새로 입력하세요.</div><div class="chips">';
+  m.members.forEach(id=>{h+='<button class="chip" data-act="iam" data-v="'+id+'">'+esc(nm(id))+'</button>';});
+  h+='</div><div class="row" style="margin-top:14px"><input type="text" id="myName" placeholder="내 이름" maxlength="12"><button class="btn pri" data-act="iamNew" style="white-space:nowrap">입장</button></div>';
+  openSheet(h);
+}
+function itemSheet(id){
+  const m=toModel(R);
+  if(!m.members.length){toast('참가자를 먼저 추가하세요');return;}
+  const mine=me();
+  const it=m.items.find(i=>i.id===id)||{id:'',title:'',amount:'',payer:m.members.includes(mine)?mine:m.members[0],att:[...m.members]};
+  let h='<h1 style="font-size:18px;margin-top:0">'+(id?'항목 수정':'항목 추가')+'</h1><input type="hidden" id="iId" value="'+it.id+'">';
+  h+='<label class="f">항목 이름</label><input type="text" id="iTitle" placeholder="예: 1차 식당" maxlength="30" value="'+esc(it.title)+'">';
+  h+='<label class="f">금액 (원)</label><input type="number" id="iAmt" inputmode="numeric" min="0" value="'+it.amount+'">';
+  h+='<label class="f">결제한 사람</label><select id="iPayer">'+m.members.map(x=>'<option value="'+x+'"'+(x===it.payer?' selected':'')+'>'+esc(nm(x))+'</option>').join('')+'</select>';
+  h+='<div class="row sp" style="margin-top:12px"><span class="sub">참석자 (이 항목을 나눠 낼 사람)</span><button class="link" data-act="allAtt">전체 선택/해제</button></div><div class="att">';
+  m.members.forEach(x=>{h+='<label><input type="checkbox" class="iAtt" value="'+x+'"'+(it.att.includes(x)?' checked':'')+'>'+esc(nm(x))+'</label>';});
+  h+='</div><div class="row" style="margin-top:16px">'+(id?'<button class="btn danger" data-act="delItem" data-v="'+id+'">삭제</button>':'')+'<button class="btn" data-act="close" style="flex:1">취소</button><button class="btn pri" data-act="saveItem" style="flex:2">저장</button></div>';
+  openSheet(h);
+}
+
+const linkUrl=()=>location.origin+location.pathname+'?r='+code;
+document.addEventListener('click',async e=>{
+  if(e.target.id==='sheetBg'){closeSheet();return;}
+  const el=e.target.closest('[data-act]');if(!el)return;
+  const act=el.dataset.act,v=el.dataset.v;
+  switch(act){
+    case 'close':closeSheet();break;
+    case 'home':location.href=location.pathname;break;
+    case 'go':location.href='?r='+v;break;
+    case 'newRoom':
+      openSheet('<h1 style="font-size:18px;margin-top:0">새 정산방</h1><label class="f">정산방 이름</label><input type="text" id="mName" placeholder="예: 12월 송년회" maxlength="30"><label class="f">날짜</label><input type="date" id="mDate" value="'+today()+'"><label class="f">내 이름</label><input type="text" id="mMe" placeholder="이름" maxlength="12"><div class="row" style="margin-top:16px"><button class="btn" data-act="close" style="flex:1">취소</button><button class="btn pri" data-act="createRoom" style="flex:2">만들기</button></div>');break;
+    case 'createRoom':{
+      const name=$('#mName').value.trim(),my=$('#mMe').value.trim();
+      if(!name||!my){toast('방 이름과 내 이름을 입력하세요');return;}
+      const c=Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join('');
+      const id=uid(),date=$('#mDate').value||today();
+      await backend.put(c,'',{name,date,members:{[id]:my}});
+      lset('settle-me-'+c,id);
+      lset('settle-rooms',[{code:c,name,date},...lget('settle-rooms',[])]);
+      location.href='?r='+c;break;}
+    case 'who':whoSheet();break;
+    case 'iam':lset('settle-me-'+code,v);closeSheet();render();break;
+    case 'iamNew':{
+      const n=$('#myName').value.trim();if(!n)return;
+      const id=uid();await put('members/'+id,n);lset('settle-me-'+code,id);closeSheet();break;}
+    case 'addName':{
+      const n=$('#newName').value.trim();if(!n)return;
+      if(Object.values(R.members||{}).includes(n)){toast('이미 있는 이름이에요');return;}
+      await put('members/'+uid(),n);break;}
+    case 'itemForm':itemSheet(v||'');break;
+    case 'allAtt':{const bs=[...document.querySelectorAll('.iAtt')];const all=bs.every(b=>b.checked);bs.forEach(b=>b.checked=!all);break;}
+    case 'saveItem':{
+      const amount=Math.round(Number($('#iAmt').value));
+      const att=[...document.querySelectorAll('.iAtt:checked')].map(b=>b.value);
+      if(!(amount>0)){toast('금액을 입력하세요');return;}
+      if(!att.length){toast('참석자를 한 명 이상 선택하세요');return;}
+      const id=$('#iId').value||uid();
+      const old=(R.items||{})[id];
+      await put('items/'+id,{title:$('#iTitle').value.trim()||'항목',amount,payer:$('#iPayer').value,att:Object.fromEntries(att.map(a=>[a,true])),ts:old?old.ts:Date.now()});
+      closeSheet();break;}
+    case 'delItem':await put('items/'+v,null);closeSheet();break;
+    case 'paid':{
+      const amt=Number(el.dataset.amt),cur=(R.paid||{})[v];
+      await put('paid/'+v,cur===amt?null:amt);break;}
+    case 'copy':{
+      const t=shareText(R,LIVE?linkUrl():'');
+      const fb=()=>{openSheet('<h1 style="font-size:18px;margin-top:0">텍스트 복사</h1><div class="sub" style="margin-bottom:8px">아래 글을 길게 눌러 복사하세요.</div><textarea id="cp" readonly>'+esc(t)+'</textarea><button class="btn full" data-act="close" style="margin-top:12px">닫기</button>');const ta=$('#cp');ta.focus();ta.select();};
+      try{await navigator.clipboard.writeText(t);toast('복사했어요');}catch(err){fb();}
+      break;}
+    case 'share':{
+      const url=linkUrl(),text='['+R.name+'] 정산방에 들어와서 입력해 주세요!';
+      if(navigator.share){try{await navigator.share({title:R.name,text,url});}catch(err){}}
+      else{try{await navigator.clipboard.writeText(text+'\n'+url);toast('링크를 복사했어요');}catch(err){openSheet('<h1 style="font-size:18px;margin-top:0">링크</h1><textarea id="cp" readonly>'+esc(text+'\n'+url)+'</textarea><button class="btn full" data-act="close" style="margin-top:12px">닫기</button>');}}
+      break;}
+  }
+});
+// 입력 중에는 원격 갱신으로 화면이 바뀌지 않도록 보류
+document.addEventListener('focusout',()=>{if(pending){pending=false;setTimeout(render,0);}});
+
+if(code){
+  backend.sub(code,v=>{
+    R=v;loaded=true;
+    if(R){
+      const rooms=lget('settle-rooms',[]);
+      if(!rooms.some(x=>x.code===code)){lset('settle-rooms',[{code,name:R.name,date:R.date},...rooms]);}
+    }
+    const ae=document.activeElement;
+    if(ae&&(ae.tagName==='INPUT'||ae.tagName==='TEXTAREA'||ae.tagName==='SELECT')){pending=true;return;}
+    render();
+  });
+}
+render();
+</script>
+</body>
+</html>
