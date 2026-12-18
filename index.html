@@ -138,7 +138,7 @@ function demoRooms(){
   const ids=names.map((_,i)=>'m'+String(i+1).padStart(2,'0'));
   const set=a=>Object.fromEntries(a.map(x=>[x,true]));
   const L=(o,name,amount,att)=>({name,amount,att:set(att),o});
-  const mk=(name,n,items,votes)=>({name,date:'2026-12-18',members:Object.fromEntries(ids.slice(0,n).map((id,i)=>[id,names[i]])),items,votes});
+  const mk=(name,n,items,votes)=>({name,date:'2026-12-18',owner:ids[0],members:Object.fromEntries(ids.slice(0,n).map((id,i)=>[id,names[i]])),items,votes});
   const r1=mk('[예시] 1차 고깃집 (15명)',15,{
     i1:{title:'고깃집',payer:ids[0],ts:1,receipt:423000,lines:{l0:L(0,'안주',312000,ids),l1:L(1,'술',96000,ids.slice(0,10)),l2:L(2,'음료',15000,ids.slice(10))}},
     i2:{title:'추가 주문',payer:ids[1],ts:2,lines:{l0:L(0,'술',24000,ids.slice(0,10))}}
@@ -202,6 +202,7 @@ const code=new URLSearchParams(location.search).get('r');
 let R=null,loaded=false,pending=false;
 const me=()=>code?lget('settle-me-'+code,null):null;
 const nm=id=>(R&&R.members&&R.members[id])||'?';
+const isOwner=()=>!R.owner||me()===R.owner;
 const put=(path,val)=>backend.put(code,path,val);
 
 function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',1800);}
@@ -282,10 +283,10 @@ function voteCard(m){
   });
   h+='</div>';
   if(!ok)h+='<button class="btn sm" data-act="who" style="margin-top:10px">내 이름 선택하기</button>';
-  h+='<div style="margin-top:10px"><button class="link" data-act="togVotes">'+(votesOpen?'▲ 접기':'▼ 누가 참여해요? (전체 보기·수정)')+'</button></div>';
+  h+='<div style="margin-top:10px"><button class="link" data-act="togVotes">'+(votesOpen?'▲ 접기':'▼ 누가 참여해요? ('+(isOwner()?'전체 보기·수정':'전체 보기')+')')+'</button></div>'+(votesOpen&&!isOwner()?'<div class="sub">다른 사람의 투표는 방을 만든 사람만 바꿀 수 있어요.</div>':'');
   if(votesOpen)CATS.forEach(c=>{
     const v=(R.votes||{})[c]||{};
-    h+='<div style="margin-top:10px"><b>'+c+'</b><div class="chips" style="margin-top:6px">'+m.members.map(id=>'<button class="chip'+(v[id]?' me':'')+'" data-act="vote" data-c="'+c+'" data-v="'+id+'">'+esc(nm(id))+'</button>').join('')+'</div></div>';
+    h+='<div style="margin-top:10px"><b>'+c+'</b><div class="chips" style="margin-top:6px">'+m.members.map(id=>isOwner()?'<button class="chip'+(v[id]?' me':'')+'" data-act="vote" data-c="'+c+'" data-v="'+id+'">'+esc(nm(id))+'</button>':'<span class="chip'+(v[id]?' me':'')+'">'+esc(nm(id))+'</span>').join('')+'</div></div>';
   });
   return h+'</div>';
 }
@@ -346,7 +347,7 @@ document.addEventListener('click',async e=>{
       if(!name||!my){toast('방 이름과 내 이름을 입력하세요');return;}
       const c=Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join('');
       const id=uid(),date=$('#mDate').value||today();
-      await backend.put(c,'',{name,date,members:{[id]:my}});
+      await backend.put(c,'',{name,date,members:{[id]:my},owner:id});
       lset('settle-me-'+c,id);
       lset('settle-rooms',[{code:c,name,date},...lget('settle-rooms',[])]);
       location.href='?r='+c;break;}
@@ -388,6 +389,7 @@ document.addEventListener('click',async e=>{
       drawItem();break;}
     case 'togVotes':votesOpen=!votesOpen;render();break;
     case 'vote':{
+      if(v!==me()&&!isOwner()){toast('본인 투표만 바꿀 수 있어요');return;}
       const c=el.dataset.c,on=((R.votes||{})[c]||{})[v];
       await put('votes/'+c+'/'+v,on?null:true);break;}
     case 'lineVote':{
