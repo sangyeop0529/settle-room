@@ -43,6 +43,12 @@ label.f{display:block;font-size:13px;color:var(--sub);margin:12px 0 4px}
 .sumBig{font-size:24px;font-weight:800;margin:2px 0 6px}
 .sumTr{font-size:14px;padding:2px 0}.sumTr.d{opacity:.6;text-decoration:line-through}
 .sum .btn{background:#fff;color:var(--pri)}
+.vgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.vbtn{width:100%;border:1.5px solid var(--line);background:var(--bg);color:var(--tx);border-radius:14px;padding:14px 6px;font:inherit;font-weight:700;font-size:16px;cursor:pointer;text-align:center}
+.vbtn.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.vbtn small{display:block;font-weight:500;font-size:12px;opacity:.85;margin-top:2px}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--pri)}
 .banner{background:var(--priSoft);color:var(--pri);border-radius:12px;padding:10px 12px;font-size:13px;margin-bottom:12px}
 #sheetBg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:10}
 #sheetBg.on{display:flex}
@@ -236,10 +242,7 @@ function room(){
   h+='<div class="card"><h2>참가자 ('+m.members.length+'명)</h2><div class="chips">';
   m.members.forEach(id=>{h+='<span class="chip'+(id===mine?' me':'')+'">'+esc(nm(id))+'</span>';});
   h+='</div><div class="row" style="margin-top:10px"><input type="text" id="newName" placeholder="이름 추가" maxlength="12"><button class="btn" data-act="addName" style="white-space:nowrap">추가</button></div></div>';
-  h+='<div class="card"><h2>참여 투표</h2><div class="sub" style="margin-top:4px">먹거나 마실 품목에서 내 이름을 눌러 표시하세요. 결제 입력 때 자동으로 반영돼요.</div>';
-  CATS.forEach(c=>{const v=(R.votes||{})[c]||{},cnt=m.members.filter(id=>v[id]).length;
-    h+='<div style="margin-top:10px"><b>'+c+'</b> <span class="sub">'+cnt+'/'+m.members.length+'명</span><div class="chips" style="margin-top:6px">'+m.members.map(id=>'<button class="chip'+(v[id]?' me':'')+'" data-act="vote" data-c="'+c+'" data-v="'+id+'">'+esc(nm(id))+'</button>').join('')+'</div></div>';});
-  h+='</div>';
+  h+=voteCard(m);
   h+='<div class="card"><div class="row sp"><h2>지출 항목</h2><button class="btn sm" data-act="itemForm">+ 항목 추가</button></div>';
   if(!m.items.length)h+='<div class="empty">항목을 추가하면 정산이 시작돼요.</div>';
   m.items.forEach(it=>{
@@ -266,6 +269,24 @@ function whoSheet(){
   m.members.forEach(id=>{h+='<button class="chip" data-act="iam" data-v="'+id+'">'+esc(nm(id))+'</button>';});
   h+='</div><div class="row" style="margin-top:14px"><input type="text" id="myName" placeholder="내 이름" maxlength="12"><button class="btn pri" data-act="iamNew" style="white-space:nowrap">입장</button></div>';
   openSheet(h);
+}
+let votesOpen=false;
+function voteCard(m){
+  const mine=me(),ok=mine&&R.members&&R.members[mine],n=m.members.length;
+  let h='<div class="card"><h2>참여 투표</h2><div class="sub" style="margin-top:4px">'+(ok?'먹거나 마실 품목을 눌러 표시하세요.':'내 이름을 먼저 선택하세요.')+'</div><div class="vgrid">';
+  CATS.forEach(c=>{
+    const v=(R.votes||{})[c]||{},cnt=m.members.filter(id=>v[id]).length,on=ok&&v[mine],pct=n?Math.round(cnt*100/n):0;
+    h+='<div>'+(ok?'<button class="vbtn'+(on?' on':'')+'" data-act="vote" data-c="'+c+'" data-v="'+mine+'">'+c+'<small>'+(on?'✓ 참여':'참여 안 함')+'</small></button>':'<div class="vbtn" style="opacity:.6">'+c+'</div>')
+      +'<div class="bar"><i style="width:'+pct+'%"></i></div><div class="sub" style="text-align:center;margin-top:2px">'+cnt+'/'+n+'명</div></div>';
+  });
+  h+='</div>';
+  if(!ok)h+='<button class="btn sm" data-act="who" style="margin-top:10px">내 이름 선택하기</button>';
+  h+='<div style="margin-top:10px"><button class="link" data-act="togVotes">'+(votesOpen?'▲ 접기':'▼ 누가 참여해요? (전체 보기·수정)')+'</button></div>';
+  if(votesOpen)CATS.forEach(c=>{
+    const v=(R.votes||{})[c]||{};
+    h+='<div style="margin-top:10px"><b>'+c+'</b><div class="chips" style="margin-top:6px">'+m.members.map(id=>'<button class="chip'+(v[id]?' me':'')+'" data-act="vote" data-c="'+c+'" data-v="'+id+'">'+esc(nm(id))+'</button>').join('')+'</div></div>';
+  });
+  return h+'</div>';
 }
 let draft=null;
 const CATS=['안주','술','음료'];
@@ -362,6 +383,7 @@ document.addEventListener('click',async e=>{
       if(draft.lines.length===1&&!first.name&&!first.amount&&name){first.name=name;first.att=newLine(name,toModel(R)).att;}
       else draft.lines.push(newLine(name,toModel(R)));
       drawItem();break;}
+    case 'togVotes':votesOpen=!votesOpen;render();break;
     case 'vote':{
       const c=el.dataset.c,on=((R.votes||{})[c]||{})[v];
       await put('votes/'+c+'/'+v,on?null:true);break;}
