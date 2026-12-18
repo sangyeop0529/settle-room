@@ -57,7 +57,7 @@ function calc(m){
   const paid={},owed={};
   m.members.forEach(n=>{paid[n]=0;owed[n]=0;});
   let total=0;
-  m.items.forEach(it=>{
+  (m.flat||m.items).forEach(it=>{
     const a=it.att.filter(n=>n in owed);
     if(!a.length||!(it.payer in paid))return;
     total+=it.amount;paid[it.payer]+=it.amount;
@@ -85,13 +85,23 @@ const won=n=>Math.round(n).toLocaleString('ko-KR')+'원';
 // 방 데이터(r) -> 계산용 모델(m). 멤버/항목은 id 기반
 function toModel(r){
   const members=Object.keys(r.members||{});
-  const items=Object.entries(r.items||{}).map(([id,v])=>({id,title:v.title||'항목',amount:v.amount||0,payer:v.payer,att:Object.keys(v.att||{}),ts:v.ts||0})).sort((a,b)=>a.ts-b.ts);
-  return {name:r.name||'',date:r.date||'',members,items};
+  const items=Object.entries(r.items||{}).map(([id,v])=>{
+    let lines;
+    if(v.lines)lines=Object.values(v.lines).sort((a,b)=>(a.o||0)-(b.o||0)).map(l=>({name:l.name||'',amount:l.amount||0,att:Object.keys(l.att||{})}));
+    else lines=[{name:'',amount:v.amount||0,att:Object.keys(v.att||{})}];
+    const amount=lines.reduce((s,l)=>s+l.amount,0);
+    return {id,title:v.title||'항목',payer:v.payer,ts:v.ts||0,receipt:v.receipt||0,lines,amount,att:[...new Set(lines.flatMap(l=>l.att))]};
+  }).sort((a,b)=>a.ts-b.ts);
+  const flat=items.flatMap(it=>it.lines.map(l=>({payer:it.payer,amount:l.amount,att:l.att})));
+  return {name:r.name||'',date:r.date||'',members,items,flat};
 }
 function shareText(r,link){
   const m=toModel(r),res=calc(m),nm=id=>(r.members||{})[id]||'?';
   let s='📋 '+m.name+' 정산 ('+m.date+')\n총 '+won(res.total)+' · '+m.members.length+'명\n\n[항목]\n';
-  m.items.forEach(it=>{s+='- '+it.title+' '+won(it.amount)+' (결제: '+nm(it.payer)+', '+it.att.length+'명)\n';});
+  m.items.forEach(it=>{
+    s+='- '+it.title+' '+won(it.amount)+' (결제: '+nm(it.payer)+(it.lines.length>1?'':', '+it.att.length+'명')+')\n';
+    if(it.lines.length>1)it.lines.forEach(l=>{s+='   · '+(l.name||'기타')+' '+won(l.amount)+' ('+l.att.length+'명)\n';});
+  });
   s+='\n[송금]\n';
   if(!res.transfers.length)s+='정산할 금액이 없어요\n';
   res.transfers.forEach(t=>{const done=((r.paid||{})[t.from+'_'+t.to]===t.amount);s+=nm(t.from)+' → '+nm(t.to)+' '+won(t.amount)+(done?' ✅':'')+'\n';});
@@ -189,7 +199,12 @@ function room(){
   h+='</div><div class="row" style="margin-top:10px"><input type="text" id="newName" placeholder="이름 추가" maxlength="12"><button class="btn" data-act="addName" style="white-space:nowrap">추가</button></div></div>';
   h+='<div class="card"><div class="row sp"><h2>지출 항목</h2><button class="btn sm" data-act="itemForm">+ 항목 추가</button></div>';
   if(!m.items.length)h+='<div class="empty">항목을 추가하면 정산이 시작돼요.</div>';
-  m.items.forEach(it=>{h+='<div class="item" data-act="itemForm" data-v="'+it.id+'"><div class="row sp"><b>'+esc(it.title)+'</b><span class="amt">'+won(it.amount)+'</span></div><div class="sub">결제 '+esc(nm(it.payer))+' · 참석 '+it.att.length+'명 ('+won(it.amount/Math.max(it.att.length,1))+'씩)</div></div>';});
+  m.items.forEach(it=>{
+    const multi=it.lines.length>1;
+    h+='<div class="item" data-act="itemForm" data-v="'+it.id+'"><div class="row sp"><b>'+esc(it.title)+'</b><span class="amt">'+won(it.amount)+'</span></div><div class="sub">결제 '+esc(nm(it.payer))+(multi?' · 품목 '+it.lines.length+'개':' · 참석 '+it.att.length+'명 ('+won(it.amount/Math.max(it.att.length,1))+'씩)')+'</div>'
+      +(multi?'<div class="sub">'+it.lines.map(l=>esc(l.name||'기타')+' '+won(l.amount)+' ('+l.att.length+'명)').join(' · ')+'</div>':'')
+      +(it.receipt&&it.receipt!==it.amount?'<div class="sub neg">영수증 '+won(it.receipt)+' ≠ 합계 '+won(it.amount)+'</div>':'')+'</div>';
+  });
   h+='</div>';
   h+='<div class="card"><h2>정산 결과</h2><div style="margin:6px 0 10px"><span class="sub">총 지출</span> <b>'+won(res.total)+'</b></div>';
   if(!res.transfers.length)h+='<div class="empty">송금할 내역이 없어요.</div>';
@@ -209,20 +224,44 @@ function whoSheet(){
   h+='</div><div class="row" style="margin-top:14px"><input type="text" id="myName" placeholder="내 이름" maxlength="12"><button class="btn pri" data-act="iamNew" style="white-space:nowrap">입장</button></div>';
   openSheet(h);
 }
+let draft=null;
+const newLine=(name,m)=>({name,amount:'',att:[...m.members]});
 function itemSheet(id){
   const m=toModel(R);
   if(!m.members.length){toast('참가자를 먼저 추가하세요');return;}
-  const mine=me();
-  const it=m.items.find(i=>i.id===id)||{id:'',title:'',amount:'',payer:m.members.includes(mine)?mine:m.members[0],att:[...m.members]};
-  let h='<h1 style="font-size:18px;margin-top:0">'+(id?'항목 수정':'항목 추가')+'</h1><input type="hidden" id="iId" value="'+it.id+'">';
-  h+='<label class="f">항목 이름</label><input type="text" id="iTitle" placeholder="예: 1차 식당" maxlength="30" value="'+esc(it.title)+'">';
-  h+='<label class="f">금액 (원)</label><input type="number" id="iAmt" inputmode="numeric" min="0" value="'+it.amount+'">';
-  h+='<label class="f">결제한 사람</label><select id="iPayer">'+m.members.map(x=>'<option value="'+x+'"'+(x===it.payer?' selected':'')+'>'+esc(nm(x))+'</option>').join('')+'</select>';
-  h+='<div class="row sp" style="margin-top:12px"><span class="sub">참석자 (이 항목을 나눠 낼 사람)</span><button class="link" data-act="allAtt">전체 선택/해제</button></div><div class="att">';
-  m.members.forEach(x=>{h+='<label><input type="checkbox" class="iAtt" value="'+x+'"'+(it.att.includes(x)?' checked':'')+'>'+esc(nm(x))+'</label>';});
-  h+='</div><div class="row" style="margin-top:16px">'+(id?'<button class="btn danger" data-act="delItem" data-v="'+id+'">삭제</button>':'')+'<button class="btn" data-act="close" style="flex:1">취소</button><button class="btn pri" data-act="saveItem" style="flex:2">저장</button></div>';
-  openSheet(h);
+  const mine=me(),it=m.items.find(i=>i.id===id);
+  draft=it?{id:it.id,title:it.title,payer:it.payer,receipt:it.receipt||'',ts:it.ts,lines:it.lines.map(l=>({name:l.name,amount:l.amount,att:[...l.att]}))}
+    :{id:'',title:'',payer:m.members.includes(mine)?mine:m.members[0],receipt:'',ts:0,lines:[newLine('',m)]};
+  drawItem();
 }
+function syncDraft(){
+  if(!draft||!$('#iTitle'))return;
+  draft.title=$('#iTitle').value;draft.payer=$('#iPayer').value;draft.receipt=$('#iReceipt').value;
+  document.querySelectorAll('.lName').forEach(e=>{draft.lines[+e.dataset.i].name=e.value;});
+  document.querySelectorAll('.lAmt').forEach(e=>{draft.lines[+e.dataset.i].amount=e.value;});
+  draft.lines.forEach((l,i)=>{l.att=[...document.querySelectorAll('.lAtt[data-i="'+i+'"]:checked')].map(b=>b.value);});
+}
+function updateSum(){
+  const box=$('#sumBox');if(!box)return;
+  const s=[...document.querySelectorAll('.lAmt')].reduce((a,e)=>a+(Number(e.value)||0),0),r=Number($('#iReceipt').value)||0;
+  box.innerHTML='품목 합계 <b>'+won(s)+'</b>'+(r&&r!==s?' <span class="neg">· 영수증과 '+won(Math.abs(r-s))+' 차이</span>':'');
+}
+function drawItem(){
+  const m=toModel(R),d=draft;
+  let h='<h1 style="font-size:18px;margin-top:0">'+(d.id?'결제 수정':'결제 추가')+'</h1>';
+  h+='<label class="f">결제 이름</label><input type="text" id="iTitle" placeholder="예: 뒷풀이" maxlength="30" value="'+esc(d.title)+'">';
+  h+='<label class="f">결제한 사람</label><select id="iPayer">'+m.members.map(x=>'<option value="'+x+'"'+(x===d.payer?' selected':'')+'>'+esc(nm(x))+'</option>').join('')+'</select>';
+  h+='<label class="f">영수증 총액 (선택, 입력하면 합계와 비교해요)</label><input type="number" id="iReceipt" inputmode="numeric" min="0" value="'+d.receipt+'">';
+  h+='<div class="row sp" style="margin-top:14px"><h2>품목</h2><div id="sumBox" class="sub"></div></div>';
+  d.lines.forEach((l,i)=>{
+    h+='<div class="card" style="padding:10px;margin:8px 0"><div class="row"><input type="text" class="lName" data-i="'+i+'" placeholder="품목 (예: 안주)" maxlength="20" value="'+esc(l.name)+'"><input type="number" class="lAmt" data-i="'+i+'" inputmode="numeric" min="0" placeholder="금액" value="'+l.amount+'">'+(d.lines.length>1?'<button class="btn danger sm" data-act="delLine" data-i="'+i+'">✕</button>':'')+'</div>';
+    h+='<div class="row sp" style="margin-top:8px"><span class="sub">나눠 낼 사람</span><button class="link" data-act="lineAll" data-i="'+i+'">전체 선택/해제</button></div><div class="att">'+m.members.map(x=>'<label><input type="checkbox" class="lAtt" data-i="'+i+'" value="'+x+'"'+(l.att.includes(x)?' checked':'')+'>'+esc(nm(x))+'</label>').join('')+'</div></div>';
+  });
+  h+='<div class="chips" style="margin-top:6px"><button class="chip" data-act="addLine" data-name="안주">+ 안주</button><button class="chip" data-act="addLine" data-name="음료">+ 음료</button><button class="chip" data-act="addLine" data-name="술">+ 술</button><button class="chip" data-act="addLine" data-name="">+ 기타</button></div>';
+  h+='<div class="row" style="margin-top:16px">'+(d.id?'<button class="btn danger" data-act="delItem" data-v="'+d.id+'">삭제</button>':'')+'<button class="btn" data-act="close" style="flex:1">취소</button><button class="btn pri" data-act="saveItem" style="flex:2">저장</button></div>';
+  openSheet(h);updateSum();
+}
+document.addEventListener('input',e=>{if(draft&&(e.target.classList.contains('lAmt')||e.target.id==='iReceipt'))updateSum();});
 
 const linkUrl=()=>location.origin+location.pathname+'?r='+code;
 document.addEventListener('click',async e=>{
@@ -254,16 +293,28 @@ document.addEventListener('click',async e=>{
       if(Object.values(R.members||{}).includes(n)){toast('이미 있는 이름이에요');return;}
       await put('members/'+uid(),n);break;}
     case 'itemForm':itemSheet(v||'');break;
-    case 'allAtt':{const bs=[...document.querySelectorAll('.iAtt')];const all=bs.every(b=>b.checked);bs.forEach(b=>b.checked=!all);break;}
+    case 'addLine':{
+      syncDraft();
+      const first=draft.lines[0],name=el.dataset.name||'';
+      if(draft.lines.length===1&&!first.name&&!first.amount&&name)first.name=name;
+      else draft.lines.push(newLine(name,toModel(R)));
+      drawItem();break;}
+    case 'delLine':syncDraft();draft.lines.splice(+el.dataset.i,1);drawItem();break;
+    case 'lineAll':{const bs=[...document.querySelectorAll('.lAtt[data-i="'+el.dataset.i+'"]')];const all=bs.every(b=>b.checked);bs.forEach(b=>b.checked=!all);break;}
     case 'saveItem':{
-      const amount=Math.round(Number($('#iAmt').value));
-      const att=[...document.querySelectorAll('.iAtt:checked')].map(b=>b.value);
-      if(!(amount>0)){toast('금액을 입력하세요');return;}
-      if(!att.length){toast('참석자를 한 명 이상 선택하세요');return;}
-      const id=$('#iId').value||uid();
-      const old=(R.items||{})[id];
-      await put('items/'+id,{title:$('#iTitle').value.trim()||'항목',amount,payer:$('#iPayer').value,att:Object.fromEntries(att.map(a=>[a,true])),ts:old?old.ts:Date.now()});
-      closeSheet();break;}
+      syncDraft();
+      const d=draft,lines={};
+      for(let i=0;i<d.lines.length;i++){
+        const l=d.lines[i],amt=Math.round(Number(l.amount));
+        if(!(amt>0)){toast('품목 '+(i+1)+'의 금액을 입력하세요');return;}
+        if(!l.att.length){toast('품목 '+(i+1)+'의 참석자를 선택하세요');return;}
+        lines['l'+i]={name:l.name.trim(),amount:amt,att:Object.fromEntries(l.att.map(a=>[a,true])),o:i};
+      }
+      const rec=Math.round(Number(d.receipt))||0;
+      const data={title:d.title.trim()||'항목',payer:d.payer,ts:d.ts||Date.now(),lines};
+      if(rec>0)data.receipt=rec;
+      await put('items/'+(d.id||uid()),data);
+      draft=null;closeSheet();break;}
     case 'delItem':await put('items/'+v,null);closeSheet();break;
     case 'paid':{
       const amt=Number(el.dataset.amt),cur=(R.paid||{})[v];
